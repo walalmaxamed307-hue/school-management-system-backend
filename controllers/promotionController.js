@@ -45,6 +45,25 @@ async function run(req, res) {
 
   for (const enrollment of enrollments) {
     try {
+      const idx = classes.findIndex((c) => String(c._id) === String(enrollment.classId))
+      const nextClass = idx >= 0 ? classes[idx + 1] : undefined
+
+      // Fasalka ugu dambeeya wuxuu dhammeeyay marxaladdiisa iskuulkan marka
+      // sanad dugsiyeed cusub la furo. Final Exam-ka dugsigu ma maamulo
+      // (dowladda ayaa qaadda), sidaas darteed dhibco la'aan ama dhibco
+      // jira midna ma go'aamiyaan qalin-jabintan. Enrollment cusub looma
+      // abuuro sanadkan xiga.
+      if (idx >= 0 && !nextClass) {
+        await Student.updateOne(
+          { _id: enrollment.studentId },
+          { lifecycleStatus: 'graduated', graduatedAt: new Date() }
+        )
+        enrollment.status = 'graduated'
+        await enrollment.save()
+        graduated += 1
+        continue
+      }
+
       let total = 0
       if (finalExam) {
         const result = await StudentExamResult.findOne({
@@ -80,9 +99,6 @@ async function run(req, res) {
         continue
       }
 
-      const idx = classes.findIndex((c) => String(c._id) === String(enrollment.classId))
-      const nextClass = idx >= 0 ? classes[idx + 1] : undefined
-
       if (nextClass) {
         // Sectionka waxaa la sii wataa kaliya haddii fasalka xiga uu leeyahay
         // isla section magaceeda (isla xeerka frontend-ku qabtay). Haddii
@@ -113,15 +129,9 @@ async function run(req, res) {
         await enrollment.save()
         promoted += 1
       } else {
-        // Fasalka ugu dambeeya + gudbay = qalin-jabis — Enrollment cusub
-        // looma abuuro (wax kale ma jiro oo la gudbiyo).
-        await Student.updateOne(
-          { _id: enrollment.studentId },
-          { lifecycleStatus: 'graduated', graduatedAt: new Date() }
-        )
-        enrollment.status = 'graduated'
-        await enrollment.save()
-        graduated += 1
+        // classId aan ku jirin liiska iskuulka waa xog dhaawacday. Ha u
+        // qaadan qalin-jabin si aamusan; catch-ka hoose ayaa admin-ka tusaya.
+        throw new Error('Enrollment class does not exist in this school')
       }
     } catch (err) {
       // Hal arday oo xogtiisu qaldan tahay (tusaale: classId aan hadda

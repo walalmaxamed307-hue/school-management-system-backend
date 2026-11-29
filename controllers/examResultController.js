@@ -162,6 +162,7 @@ async function getResults(req, res) {
       enrollmentId: e._id,
       studentId: e.studentId._id,
       name: e.studentId.fullName,
+      studentCode: e.studentId.studentCode,
       marks: result
         ? (exam.hasParts ? marksObject(inputPart === 1 ? result.partOneMarks : result.partTwoMarks) : marksObject(result.marks))
         : {},
