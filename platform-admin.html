@@ -63,6 +63,48 @@
   .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
   .modal-actions button.secondary { background: transparent; color: var(--ink-muted); border: 1px solid var(--border); }
   .hint { color: var(--ink-muted); font-size: 12px; margin-top: 2px; margin-bottom: 0; }
+  .schools-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  @media (max-width: 640px) {
+    body { padding: 14px; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+    .wrap { max-width: none; }
+    h1 { font-size: 22px; line-height: 1.2; }
+    p.sub { line-height: 1.55; margin-bottom: 18px; }
+    .card { border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+    label { margin-top: 14px; }
+    input { min-height: 44px; font-size: 16px; }
+    button { min-height: 44px; width: 100%; margin-top: 14px; }
+    .topbar { align-items: flex-start; gap: 12px; }
+    .topbar h3 { padding-top: 10px; }
+    .topbar button { width: auto; min-height: 38px; margin: 0; padding: 8px 12px; white-space: nowrap; }
+
+    .schools-table-wrap { overflow: visible; margin: 0; }
+    table, tbody, tr, td { display: block; width: 100%; }
+    table { margin-top: 12px; }
+    thead { display: none; }
+    tr {
+      margin: 0 0 12px; padding: 12px; border: 1px solid var(--border);
+      border-radius: 14px; background: #fff; box-shadow: 0 2px 8px rgba(15,23,42,.035);
+    }
+    td {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      min-height: 34px; padding: 7px 0; border: 0; text-align: right; overflow-wrap: anywhere;
+    }
+    td::before { color: var(--ink-muted); content: ''; flex: 0 0 auto; font-size: 12px; font-weight: 600; text-align: left; }
+    td:nth-child(1)::before { content: 'Magaca'; }
+    td:nth-child(2)::before { content: 'Admin email'; }
+    td:nth-child(3)::before { content: 'Taariikhda'; }
+    td:nth-child(4)::before { content: 'Account'; }
+    td:nth-child(5)::before { content: 'Khidmada'; }
+    td:nth-child(6)::before { content: 'Maamul'; }
+    .row-actions { align-items: flex-start; flex-direction: column; margin-top: 7px; padding-top: 12px; border-top: 1px solid var(--border); }
+    .row-actions button { width: 100%; min-height: 38px; margin: 0; padding: 8px 10px; text-align: center; }
+    .modal-backdrop { align-items: flex-end; padding: 0; }
+    .modal-card { width: 100%; max-width: none; max-height: 92dvh; overflow-y: auto; border-radius: 22px 22px 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
+    .modal-card h3 { font-size: 18px; }
+    .modal-actions { flex-direction: column-reverse; gap: 10px; }
+    .modal-actions button { margin: 0; }
+  }
 </style>
 </head>
 <body>
@@ -107,10 +149,10 @@
 
     <div class="card">
       <h3 style="margin-top:0">Iskuullada jira</h3>
-      <table>
+      <div class="schools-table-wrap"><table>
         <thead><tr><th>Magaca</th><th>Admin email</th><th>Taariikhda</th><th>Account</th><th>Khidmada</th><th></th></tr></thead>
         <tbody id="schoolsBody"></tbody>
-      </table>
+      </table></div>
     </div>
   </div>
 </div>
