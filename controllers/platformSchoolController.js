@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs')
 const { School, SchoolSettings, User } = require('../models')
+const { currentBillingMonth, subscriptionState } = require('../utils/schoolSubscription')
 
 async function list(req, res) {
   const schools = await School.find().sort({ createdAt: -1 }).lean()
@@ -11,6 +12,8 @@ async function list(req, res) {
   res.json(
     schools.map((s) => ({
       ...s,
+      subscriptionStatus: subscriptionState(s).status,
+      subscriptionPaidMonth: s.subscriptionPaidMonth ?? null,
       adminName: adminBySchoolId[String(s._id)]?.name ?? null,
       adminEmail: adminBySchoolId[String(s._id)]?.email ?? null,
     }))
@@ -28,7 +31,7 @@ async function create(req, res) {
     return res.status(400).json({ error: 'schoolName, adminName, adminEmail, and adminPassword are required' })
   }
 
-  const school = await School.create({ name: schoolName })
+  const school = await School.create({ name: schoolName, subscriptionStatus: 'unpaid' })
 
   try {
     const settings = await SchoolSettings.create({
@@ -73,7 +76,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 // reset — waxaa loo baahan yahay marka admin-ku halmaamo password-kiisa ama
 // email qalad la geliyay marka la abuurayay).
 async function update(req, res) {
-  const { name, isActive, adminName, adminEmail, adminPassword } = req.body
+  const { name, isActive, subscriptionStatus, adminName, adminEmail, adminPassword } = req.body
   if (name !== undefined && !String(name).trim()) {
     return res.status(400).json({ error: 'name must not be empty' })
   }
@@ -86,6 +89,9 @@ async function update(req, res) {
   if (adminPassword !== undefined && adminPassword !== '' && String(adminPassword).length < 6) {
     return res.status(400).json({ error: 'adminPassword must be at least 6 characters' })
   }
+  if (subscriptionStatus !== undefined && !['paid', 'unpaid'].includes(subscriptionStatus)) {
+    return res.status(400).json({ error: 'subscriptionStatus must be paid or unpaid' })
+  }
 
   const school = await School.findById(req.params.id)
   if (!school) return res.status(404).json({ error: 'School not found' })
@@ -95,6 +101,10 @@ async function update(req, res) {
     await SchoolSettings.updateOne({ schoolId: school._id }, { name: school.name })
   }
   if (isActive !== undefined) school.isActive = !!isActive
+  if (subscriptionStatus !== undefined) {
+    school.subscriptionStatus = subscriptionStatus
+    school.subscriptionPaidMonth = subscriptionStatus === 'paid' ? currentBillingMonth() : null
+  }
   await school.save()
 
   let admin = null
@@ -113,6 +123,8 @@ async function update(req, res) {
     id: school._id,
     name: school.name,
     isActive: school.isActive,
+    subscriptionStatus: subscriptionState(school).status,
+    subscriptionPaidMonth: school.subscriptionPaidMonth ?? null,
     adminName: admin?.name ?? null,
     adminEmail: admin?.email ?? null,
   })

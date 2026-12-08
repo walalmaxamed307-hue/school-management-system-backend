@@ -46,6 +46,8 @@
   .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; }
   .badge.active { background: #d1fae5; color: #047857; }
   .badge.inactive { background: #fee2e2; color: var(--danger); }
+  .badge.paid { background: #dbeafe; color: #1d4ed8; }
+  .badge.unpaid { background: #fff7ed; color: #c2410c; }
   .row-actions button { margin: 0 0 0 6px; padding: 5px 10px; font-size: 12px; background: transparent; color: var(--ink-muted); border: 1px solid var(--border); }
   .row-actions button:hover { background: var(--canvas); color: var(--ink); }
   .row-actions button.danger { color: var(--danger); border-color: #fecaca; }
@@ -106,7 +108,7 @@
     <div class="card">
       <h3 style="margin-top:0">Iskuullada jira</h3>
       <table>
-        <thead><tr><th>Magaca</th><th>Admin email</th><th>Taariikhda</th><th>Xaalad</th><th></th></tr></thead>
+        <thead><tr><th>Magaca</th><th>Admin email</th><th>Taariikhda</th><th>Account</th><th>Khidmada</th><th></th></tr></thead>
         <tbody id="schoolsBody"></tbody>
       </table>
     </div>
@@ -190,6 +192,10 @@ async function loadSchools() {
     const statusTd = document.createElement('td')
     statusTd.innerHTML = '<span class="badge ' + (isActive ? 'active' : 'inactive') + '">' +
       (isActive ? 'Active' : 'Inactive') + '</span>'
+    const subscriptionTd = document.createElement('td')
+    const paid = s.subscriptionStatus === 'paid'
+    subscriptionTd.innerHTML = '<span class="badge ' + (paid ? 'paid' : 'unpaid') + '">' +
+      (paid ? 'Paid · $10' : 'Unpaid') + '</span>'
     const actionsTd = document.createElement('td')
     actionsTd.className = 'row-actions'
     const editBtn = document.createElement('button')
@@ -199,14 +205,31 @@ async function loadSchools() {
     toggleBtn.textContent = isActive ? 'Xidh (Inactive)' : 'Fur (Active)'
     if (isActive) toggleBtn.className = 'danger'
     toggleBtn.onclick = () => toggleSchoolActive(s._id, s.name, !isActive)
+    const subscriptionBtn = document.createElement('button')
+    subscriptionBtn.textContent = paid ? 'Ka dhig Unpaid' : 'Ka dhig Paid'
+    if (paid) subscriptionBtn.className = 'danger'
+    subscriptionBtn.onclick = () => toggleSubscription(s._id, s.name, !paid)
     actionsTd.appendChild(editBtn)
     actionsTd.appendChild(toggleBtn)
+    actionsTd.appendChild(subscriptionBtn)
     tr.appendChild(nameTd)
     tr.appendChild(adminTd)
     tr.appendChild(dateTd)
     tr.appendChild(statusTd)
+    tr.appendChild(subscriptionTd)
     tr.appendChild(actionsTd)
     body.appendChild(tr)
+  }
+}
+
+async function toggleSubscription(id, name, paid) {
+  const label = paid ? 'Paid ($10, bishan)' : 'Unpaid'
+  if (!confirm('Ma hubtaa inaad ' + name + ' ka dhigto ' + label + '?')) return
+  try {
+    await updateSchool(id, { subscriptionStatus: paid ? 'paid' : 'unpaid' })
+    loadSchools()
+  } catch (err) {
+    alert(err.message)
   }
 }
 

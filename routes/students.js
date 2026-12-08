@@ -10,10 +10,10 @@ const router = express.Router()
 
 router.get('/', authenticate, asyncHandler(list))
 router.get('/graduates', authenticate, asyncHandler(graduates))
-router.post('/', authenticate, requireRole('admin'), asyncHandler(create))
-router.patch('/:id', authenticate, requireRole('admin'), asyncHandler(update))
+router.post('/', authenticate, requireRole('admin', 'teacher'), asyncHandler(create))
+router.patch('/:id', authenticate, requireRole('admin', 'teacher'), asyncHandler(update))
 router.post('/:id/reset-pin', authenticate, requireRole('admin', 'teacher'), asyncHandler(resetStudentPin))
-router.delete('/:id', authenticate, requireRole('admin'), asyncHandler(remove))
+router.delete('/:id', authenticate, requireRole('admin', 'teacher'), asyncHandler(remove))
 router.get('/:id/absences', authenticate, asyncHandler(studentAbsenceCount))
 router.post('/:id/transfer', authenticate, requireRole('admin'), asyncHandler(transfer))
 

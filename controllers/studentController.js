@@ -9,15 +9,51 @@ const {
   Fee,
   StudentExamResult,
   RoomAssignment,
+  TeacherAttendanceScope,
 } = require('../models')
 
 const EDITABLE_STATUSES = ['active', 'withdrawn', 'graduated']
+
+// Student maamulka macallinka waxaa loo xaddidayaa homeroom-ka uu sanadka
+// hadda masuulka ka yahay. `all_classes` waa attendance permission ballaaran,
+// mana ka dhigayno awood uu ku maamulo ardayda iskuulka oo dhan.
+async function teacherCanManageHomeroom(req, academicYearId, classId, sectionId) {
+  if (req.user.role === 'admin') return true
+  if (req.user.role !== 'teacher' || !req.user.teacherId) return false
+  const scope = await TeacherAttendanceScope.findOne({
+    schoolId: req.user.schoolId,
+    academicYearId,
+    teacherId: req.user.teacherId,
+    scopeType: 'single_class',
+  }).lean()
+  return !!scope && String(scope.classId) === String(classId) && String(scope.sectionId ?? '') === String(sectionId ?? '')
+}
+
+function teacherMayOnlyEditStudentDetails(req, body) {
+  if (req.user.role !== 'teacher') return false
+  return body.lifecycleStatus !== undefined || body.feeCategory !== undefined || body.discountAmount !== undefined
+}
 
 async function list(req, res) {
   const activeYear = await AcademicYear.findOne({ schoolId: req.user.schoolId, status: 'active' })
   if (!activeYear) return res.json([])
 
-  const enrollments = await Enrollment.find({ schoolId: req.user.schoolId, academicYearId: activeYear._id })
+  const scope = req.user.role === 'teacher'
+    ? await TeacherAttendanceScope.findOne({
+        schoolId: req.user.schoolId,
+        academicYearId: activeYear._id,
+        teacherId: req.user.teacherId,
+        scopeType: 'single_class',
+      }).lean()
+    : null
+  // Macalin aan homeroom lahayn arday ma arki karo/manages gareyn karo.
+  if (req.user.role === 'teacher' && !scope) return res.json([])
+
+  const enrollments = await Enrollment.find({
+    schoolId: req.user.schoolId,
+    academicYearId: activeYear._id,
+    ...(scope ? { classId: scope.classId, sectionId: scope.sectionId ?? undefined } : {}),
+  })
     .populate('studentId')
     .populate('classId', 'name')
     .populate('sectionId', 'name')
@@ -64,6 +100,12 @@ async function create(req, res) {
   if (!klass) return res.status(400).json({ error: 'classId does not reference a class in this school' })
   const section = sectionId ? await Section.findOne({ _id: sectionId, schoolId: req.user.schoolId }) : null
   if (sectionId && !section) return res.status(400).json({ error: 'sectionId does not reference a section in this school' })
+  if (!(await teacherCanManageHomeroom(req, activeYear._id, klass._id, section?._id))) {
+    return res.status(403).json({ error: 'You can only manage students in your homeroom class/section' })
+  }
+  if (req.user.role === 'teacher' && feeCategory !== undefined && feeCategory !== 'paid') {
+    return res.status(403).json({ error: 'Only an administrator can set a student fee category' })
+  }
 
   // studentCode waa la abuuraa halkan, weligiis lagama qaado body-ga —
   // global unique (models/Counter.js).
@@ -141,6 +183,20 @@ async function update(req, res) {
     ? await Enrollment.findOne({ schoolId, academicYearId: activeYear._id, studentId: student._id })
     : null
 
+  if (!enrollment || !(await teacherCanManageHomeroom(req, activeYear?._id, enrollment.classId, enrollment.sectionId))) {
+    return res.status(403).json({ error: 'You can only manage students in your homeroom class/section' })
+  }
+  if (teacherMayOnlyEditStudentDetails(req, req.body)) {
+    return res.status(403).json({ error: 'Only an administrator can change a student status or fee category' })
+  }
+  if (
+    req.user.role === 'teacher' &&
+    classId !== undefined &&
+    (String(enrollment.classId) !== String(classId) || String(enrollment.sectionId ?? '') !== String(sectionId ?? ''))
+  ) {
+    return res.status(403).json({ error: 'Only an administrator can move a student to another class or section' })
+  }
+
   // Fasal/section beddelka (kaliya ardayga active).
   const movingClass =
     classId !== undefined &&
@@ -195,6 +251,14 @@ async function remove(req, res) {
   const schoolId = req.user.schoolId
   const student = await Student.findOne({ _id: req.params.id, schoolId })
   if (!student) return res.status(404).json({ error: 'Student not found' })
+
+  const activeYear = await AcademicYear.findOne({ schoolId, status: 'active' })
+  const currentEnrollment = activeYear
+    ? await Enrollment.findOne({ schoolId, academicYearId: activeYear._id, studentId: student._id })
+    : null
+  if (!currentEnrollment || !(await teacherCanManageHomeroom(req, activeYear?._id, currentEnrollment.classId, currentEnrollment.sectionId))) {
+    return res.status(403).json({ error: 'You can only manage students in your homeroom class/section' })
+  }
 
   const enrollments = await Enrollment.find({ schoolId, studentId: student._id }).select('_id')
   const enrollmentIds = enrollments.map((e) => e._id)

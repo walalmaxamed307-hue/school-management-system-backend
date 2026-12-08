@@ -1,5 +1,11 @@
 const jwt = require('jsonwebtoken')
 const { User, School, Teacher } = require('../models')
+const { rejectUnavailableSchool } = require('../utils/schoolSubscription')
+
+async function schoolCanUseSystem(res, schoolId, role) {
+  const school = await School.findById(schoolId).select('isActive subscriptionStatus subscriptionPaidMonth')
+  return !rejectUnavailableSchool(res, school, role)
+}
 
 function readBearer(req) {
   const header = req.headers.authorization
@@ -15,7 +21,7 @@ function readBearer(req) {
 // rejected here, otherwise a student (or platform) token would pass
 // verification and reach every "any role" route (e.g. GET /students,
 // which lists every student's parent phone number).
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const token = readBearer(req)
   if (!token) {
     return res.status(401).json({ error: 'Missing or malformed Authorization header' })
@@ -32,16 +38,18 @@ function authenticate(req, res, next) {
     if (payload.role === 'owner') {
       return res.status(403).json({ error: 'Owner accounts can only access the owner dashboard' })
     }
+    if (!(await schoolCanUseSystem(res, payload.schoolId, payload.role))) return
     req.user = payload
     next()
   } catch (err) {
+    if (res.headersSent) return
     return res.status(401).json({ error: 'Invalid or expired token' })
   }
 }
 
 // Sida authenticate, laakiin owner-ka sidoo kale wuu ogol yahay. Isticmaal
 // KALIYA route-yada lagu wadaago (change-password).
-function authenticateStaffOrOwner(req, res, next) {
+async function authenticateStaffOrOwner(req, res, next) {
   const token = readBearer(req)
   if (!token) {
     return res.status(401).json({ error: 'Missing or malformed Authorization header' })
@@ -51,9 +59,11 @@ function authenticateStaffOrOwner(req, res, next) {
     if (payload.scope || !payload.userId || !payload.schoolId) {
       return res.status(403).json({ error: 'This endpoint requires a school staff token' })
     }
+    if (!(await schoolCanUseSystem(res, payload.schoolId, payload.role))) return
     req.user = payload
     next()
   } catch (err) {
+    if (res.headersSent) return
     return res.status(401).json({ error: 'Invalid or expired token' })
   }
 }
@@ -78,10 +88,8 @@ async function authenticateOwner(req, res, next) {
   try {
     const user = await User.findOne({ _id: payload.userId, schoolId: payload.schoolId, role: 'owner', isActive: true })
     if (!user) return res.status(401).json({ error: 'Account no longer active' })
-    const school = await School.findById(payload.schoolId).select('isActive')
-    if (!school || school.isActive === false) {
-      return res.status(403).json({ error: 'This school account is disabled' })
-    }
+    const school = await School.findById(payload.schoolId).select('isActive subscriptionStatus subscriptionPaidMonth')
+    if (rejectUnavailableSchool(res, school, payload.role)) return
     req.user = payload
     next()
   } catch (err) {
@@ -90,7 +98,7 @@ async function authenticateOwner(req, res, next) {
 }
 
 // Student-portal endpoints only.
-function authenticateStudent(req, res, next) {
+async function authenticateStudent(req, res, next) {
   const token = readBearer(req)
   if (!token) {
     return res.status(401).json({ error: 'Missing or malformed Authorization header' })
@@ -100,16 +108,18 @@ function authenticateStudent(req, res, next) {
     if (payload.scope !== 'student' || !payload.studentId || !payload.schoolId) {
       return res.status(403).json({ error: 'This endpoint requires a student token' })
     }
+    if (!(await schoolCanUseSystem(res, payload.schoolId, 'student'))) return
     req.student = payload
     next()
   } catch (err) {
+    if (res.headersSent) return
     return res.status(401).json({ error: 'Invalid or expired token' })
   }
 }
 
 // Used by GET /auth/me only: accepts staff OR student, so the frontend can
 // restore either kind of session after a page refresh.
-function authenticateSession(req, res, next) {
+async function authenticateSession(req, res, next) {
   const token = readBearer(req)
   if (!token) {
     return res.status(401).json({ error: 'Missing or malformed Authorization header' })
@@ -117,14 +127,17 @@ function authenticateSession(req, res, next) {
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET)
     if (payload.scope === 'student' || payload.scope === 'student_pin_setup') {
+      if (!(await schoolCanUseSystem(res, payload.schoolId, 'student'))) return
       req.student = payload
     } else if (!payload.scope && payload.userId && payload.schoolId) {
+      if (!(await schoolCanUseSystem(res, payload.schoolId, payload.role))) return
       req.user = payload
     } else {
       return res.status(403).json({ error: 'Unsupported token' })
     }
     next()
   } catch (err) {
+    if (res.headersSent) return
     return res.status(401).json({ error: 'Invalid or expired token' })
   }
 }

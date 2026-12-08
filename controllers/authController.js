@@ -10,6 +10,7 @@ const {
   Student,
   Enrollment,
 } = require('../models')
+const { rejectUnavailableSchool } = require('../utils/schoolSubscription')
 
 // Login waa email-ka oo kaliya (school selector ma jiro). Taas waa sax
 // sababtoo ah User.email hadda waa GLOBALLY unique (models/User.js) — hal
@@ -114,9 +115,9 @@ async function buildStudentProfile(student) {
   }
 }
 
-async function schoolIsActive(schoolId) {
-  const school = await School.findById(schoolId).select('isActive')
-  return !!school && school.isActive !== false
+async function schoolCanUseSystem(schoolId, role, res) {
+  const school = await School.findById(schoolId).select('isActive subscriptionStatus subscriptionPaidMonth')
+  return !rejectUnavailableSchool(res, school, role)
 }
 
 async function login(req, res) {
@@ -131,9 +132,7 @@ async function login(req, res) {
   const ok = await bcrypt.compare(password, user.passwordHash)
   if (!ok) return res.status(401).json({ error: 'Invalid email or password' })
 
-  if (!(await schoolIsActive(user.schoolId))) {
-    return res.status(403).json({ error: 'This school account is disabled' })
-  }
+  if (!(await schoolCanUseSystem(user.schoolId, user.role, res))) return
 
   const { profile, teacherId } = await buildStaffProfile(user)
   res.json({ token: signStaffToken(user, teacherId), user: profile })
@@ -155,9 +154,7 @@ async function studentLogin(req, res) {
   }).select('+pinHash')
   if (!student) return fail()
 
-  if (!(await schoolIsActive(student.schoolId))) {
-    return res.status(403).json({ error: 'This school account is disabled' })
-  }
+  if (!(await schoolCanUseSystem(student.schoolId, 'student', res))) return
 
   if (!student.pinHash) {
     return res.json({ token: signStudentToken(student, 'student_pin_setup'), user: await buildStudentProfile(student), needsPinSetup: true })
@@ -178,9 +175,10 @@ async function studentLookup(req, res) {
     studentCode: studentCode.trim().toUpperCase(),
     lifecycleStatus: 'active',
   }).select('fullName schoolId +pinHash')
-  if (!student || !(await schoolIsActive(student.schoolId))) {
+  if (!student) {
     return res.status(404).json({ error: 'Student ID lama helin' })
   }
+  if (!(await schoolCanUseSystem(student.schoolId, 'student', res))) return
   res.json({ name: student.fullName, needsPinSetup: !student.pinHash })
 }
 
@@ -238,15 +236,14 @@ async function me(req, res) {
       lifecycleStatus: 'active',
     }).select('+pinHash')
     if (!student) return res.status(401).json({ error: 'Account no longer active' })
+    if (!(await schoolCanUseSystem(student.schoolId, 'student', res))) return
     if (req.student.scope === 'student_pin_setup' && student.pinHash) return res.status(401).json({ error: 'PIN setup has already been completed' })
     return res.json({ user: await buildStudentProfile(student) })
   }
 
   const user = await User.findOne({ _id: req.user.userId, schoolId: req.user.schoolId, isActive: true })
   if (!user) return res.status(401).json({ error: 'Account no longer active' })
-  if (!(await schoolIsActive(user.schoolId))) {
-    return res.status(403).json({ error: 'This school account is disabled' })
-  }
+  if (!(await schoolCanUseSystem(user.schoolId, user.role, res))) return
   const { profile } = await buildStaffProfile(user)
   res.json({ user: profile })
 }
